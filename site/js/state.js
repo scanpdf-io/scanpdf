@@ -15,7 +15,7 @@
 //
 // Duplicates and the halves of a split page share fullBitmap and procCanvas
 // (a second copy of a photo would cost tens of megabytes), so the bitmap is
-// closed only with the last page that uses it.
+// released only with the last page that uses it.
 
 import { splitQuads, defaultDir } from './split.js';
 
@@ -72,7 +72,10 @@ export function removePage(id) {
   if (i < 0) return;
   const [page] = state.pages.splice(i, 1);
   const shared = state.pages.some((p) => p.fullBitmap === page.fullBitmap);
-  if (!shared && page.fullBitmap && page.fullBitmap.close) page.fullBitmap.close();
+  if (!shared) {
+    page.fullBitmap?.close?.();
+    page.procCanvas.width = page.procCanvas.height = 0;
+  }
   if (state.selectedId === id) {
     const next = state.pages[Math.min(i, state.pages.length - 1)];
     state.selectedId = next ? next.id : null;

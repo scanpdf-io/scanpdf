@@ -35,8 +35,12 @@ export async function exportPdf(onProgress) {
   if (!window.PDFLib) throw new Error('pdf-lib is not loaded');
   const cv = await cvReady();
 
+  // A snapshot: the settings and the page list stay as they were when the
+  // export started, whatever happens on screen meanwhile.
+  const pages = state.pages.slice();
+  const format = state.pageFormat;
   const target = state.targetBytes;
-  const total = state.pages.length;
+  const total = pages.length;
   // With a limit set the bar is split between the two passes, so it never
   // runs backwards when the second one turns out to be needed.
   const report = (i, compressing) => {
@@ -50,15 +54,15 @@ export async function exportPdf(onProgress) {
   // JPEGs are kept, so peak memory stays at one page's worth of pixels.
   const items = [];
   for (let i = 0; i < total; i++) {
-    const page = state.pages[i];
+    const page = pages[i];
     report(i, false);
     await nextFrame(); // let the progress UI paint
 
-    const canvas = renderPage(cv, page);
+    const canvas = renderPage(cv, page, format);
     const blob = await encode(canvas, defaultQuality(page));
     // The sheet size comes from the full-resolution pixels; a page that gets
     // downscaled in pass 2 must not shrink on paper.
-    items.push({ blob, pts: pagePoints(canvas.width, canvas.height) });
+    items.push({ blob, pts: pagePoints(canvas.width, canvas.height, format) });
     canvas.width = canvas.height = 0;
   }
 
@@ -71,13 +75,13 @@ export async function exportPdf(onProgress) {
   if (target && weight + overhead > target) {
     let avail = target * TARGET_MARGIN - overhead;
     for (let i = 0; i < total; i++) {
-      const page = state.pages[i];
+      const page = pages[i];
       report(i, true);
       await nextFrame();
 
       const size = items[i].blob.size;
       const budget = Math.max(1, (avail * size) / weight);
-      items[i].blob = await fitPage(renderPage(cv, page), defaultQuality(page), budget);
+      items[i].blob = await fitPage(renderPage(cv, page, format), defaultQuality(page), budget);
       avail -= items[i].blob.size;
       weight -= size;
     }
@@ -94,12 +98,12 @@ function defaultQuality(page) {
 }
 
 // Full-res source -> warp -> filter -> rotate.
-function renderPage(cv, page) {
+function renderPage(cv, page, format) {
   const src = document.createElement('canvas');
   src.width = page.fullBitmap.width;
   src.height = page.fullBitmap.height;
   src.getContext('2d').drawImage(page.fullBitmap, 0, 0);
-  const { w, h } = computeOutputSize(page.corners, state.pageFormat, EXPORT_MAX_SIDE);
+  const { w, h } = computeOutputSize(page.corners, format, EXPORT_MAX_SIDE);
   let out = warpToCanvas(cv, src, page.corners, w, h);
   src.width = src.height = 0;
   out = applyFilter(cv, out, page.filter, page.deshadow);
@@ -159,9 +163,9 @@ function scaleCanvas(canvas, factor) {
   return out;
 }
 
-function pagePoints(width, height) {
-  if (state.pageFormat === 'auto') return [(width * 72) / AUTO_DPI, (height * 72) / AUTO_DPI];
-  const [shortPt, longPt] = formatPoints(state.pageFormat);
+function pagePoints(width, height, format) {
+  if (format === 'auto') return [(width * 72) / AUTO_DPI, (height * 72) / AUTO_DPI];
+  const [shortPt, longPt] = formatPoints(format);
   return height >= width ? [shortPt, longPt] : [longPt, shortPt];
 }
 

@@ -64,6 +64,8 @@ function evenLighting(cv, img, track) {
   return out;
 }
 
+// Consumes the canvas: when a rotated copy is made, the original is released
+// (canvas memory is tight on iOS, and GC frees it only eventually).
 export function rotateCanvas(canvas, rotation) {
   if (!rotation) return canvas;
   const swap = rotation % 180 !== 0;
@@ -74,5 +76,6 @@ export function rotateCanvas(canvas, rotation) {
   ctx.translate(out.width / 2, out.height / 2);
   ctx.rotate((rotation * Math.PI) / 180);
   ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+  canvas.width = canvas.height = 0;
   return out;
 }

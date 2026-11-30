@@ -345,7 +345,9 @@ function setupToolbar() {
     emit();
   });
 
+  // Like duplicate and split below: not while a thumbnail is being dragged.
   const moveSelected = (dir) => {
+    if (isReordering()) return;
     const i = indexOfPage(state.selectedId);
     if (movePage(i, i + dir)) {
       announce(t('pageMoved', { i: i + dir + 1, n: state.pages.length }));
@@ -354,7 +356,9 @@ function setupToolbar() {
   $('move-earlier-btn').addEventListener('click', () => moveSelected(-1));
   $('move-later-btn').addEventListener('click', () => moveSelected(1));
   for (const id of ['delete-btn', 'menu-delete-btn']) {
-    $(id).addEventListener('click', () => removePage(state.selectedId));
+    $(id).addEventListener('click', () => {
+      if (!isReordering()) removePage(state.selectedId);
+    });
   }
 
   // Not while a thumbnail is being dragged: the drop is committed by index,
@@ -515,8 +519,9 @@ function syncControls() {
   }
   if (page) {
     // A page still queued for detection would get its corners overwritten.
-    $('duplicate-btn').disabled = page.detecting;
-    $('split-btn').disabled = page.detecting;
+    for (const id of ['duplicate-btn', 'split-btn', 'redetect-btn', 'reset-corners-btn']) {
+      $(id).disabled = page.detecting;
+    }
     // The filter button wears the icon of the current choice and names it.
     for (const item of filterItems) {
       const current = item.dataset.filter === page.filter;
@@ -544,11 +549,36 @@ function syncControls() {
 
 /* ---------- Export ---------- */
 
+let exporting = false;
+
+// Resolves once no page is waiting for corner detection: a page exported
+// before that would go out with the fallback corners. A failed detection
+// clears the flag too (runDetectQueue), so this always settles.
+function detectionSettled() {
+  const pending = () => state.pages.some((p) => p.detecting);
+  if (!pending()) return Promise.resolve();
+  exportStatus.textContent = t('detecting');
+  return new Promise((resolve) => {
+    const off = subscribe(() => {
+      if (pending()) return;
+      off();
+      resolve();
+    });
+  });
+}
+
 async function onSave() {
-  if (!state.pages.length) return;
+  if (!state.pages.length || exporting) return;
+  exporting = true;
   exportOverlay.hidden = false;
   exportBar.style.width = '0%';
+  // The overlay only covers the page for the pointer: keyboard shortcuts
+  // (Delete on a thumbnail, Enter on this very button) would still change
+  // the document mid-export.
+  const blocked = [document.querySelector('.topbar'), layoutEl];
+  for (const el of blocked) el.inert = true;
   try {
+    await detectionSettled();
     const result = await exportPdf(({ i, n, compressing, fraction }) => {
       exportStatus.textContent = t(compressing ? 'compressingPage' : 'exportingPage', { i, n });
       exportBar.style.width = `${Math.round(fraction * 100)}%`;
@@ -561,6 +591,9 @@ async function onSave() {
     console.error('Export failed', err);
     toast(t('exportFailed', { message: err.message }), { type: 'error' });
   } finally {
+    for (const el of blocked) el.inert = false;
     exportOverlay.hidden = true;
+    exporting = false;
+    saveBtn.focus({ preventScroll: true });
   }
 }

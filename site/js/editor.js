@@ -41,9 +41,10 @@ let canvas, ctx, wrap, stage, dropzone, hint, splitHint, previewCanvas, previewW
 let viewScale = 1; // fullBitmap px -> CSS px
 let viewW = 0;
 let viewH = 0;
-// A corner: { kind: 'corner', index, gain, startX, startY, origViewX, origViewY }
-// The dividing line: { kind: 'split', ends, gain, startX, startY, orig }, where
-// ends lists the ends being moved (0, 1 or both) and orig their view positions.
+// A corner: { kind: 'corner', pointerId, index, gain, startX, startY, origViewX, origViewY }
+// The dividing line: { kind: 'split', pointerId, ends, gain, startX, startY, orig },
+// where ends lists the ends being moved (0, 1 or both) and orig their view
+// positions. Only the pointer that started a drag moves or ends it.
 let drag = null;
 let lastPageId = null;
 let lastSplit = false;
@@ -64,6 +65,8 @@ export function initEditor() {
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
+  // A capture lost without pointerup/pointercancel must not leave a stale drag.
+  canvas.addEventListener('lostpointercapture', onPointerUp);
   new ResizeObserver(() => {
     fit();
     render();
@@ -262,7 +265,8 @@ function drawLoupe(page, viewPt, fullPt, extraLine) {
 
 function onPointerDown(e) {
   const page = selectedPage();
-  if (!page) return;
+  // One finger at a time, and no drag from the right mouse button.
+  if (!page || drag || !e.isPrimary || e.button !== 0) return;
   if (state.split) {
     startSplitDrag(page, e);
     return;
@@ -282,6 +286,7 @@ function onPointerDown(e) {
   // does not snap under the finger, it only follows scaled-down movement.
   drag = {
     kind: 'corner',
+    pointerId: e.pointerId,
     index,
     gain: e.pointerType === 'touch' ? DRAG_GAIN_TOUCH : DRAG_GAIN_MOUSE,
     startX: e.offsetX,
@@ -296,7 +301,7 @@ function onPointerDown(e) {
 
 function onPointerMove(e) {
   const page = selectedPage();
-  if (!drag || !page) return;
+  if (!drag || !page || e.pointerId !== drag.pointerId) return;
   if (drag.kind === 'split') moveSplit(page, e);
   else moveCorner(page, e);
 }
@@ -306,8 +311,8 @@ function endDrag() {
   stage.classList.remove('corner-dragging');
 }
 
-function onPointerUp() {
-  if (!drag) return;
+function onPointerUp(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
   const wasCorner = drag.kind === 'corner';
   endDrag();
   // Retire the tip only now: hiding it resizes the canvas, which must not
@@ -357,6 +362,7 @@ function startSplitDrag(page, e) {
   }
   drag = {
     kind: 'split',
+    pointerId: e.pointerId,
     ends,
     gain: touch ? DRAG_GAIN_TOUCH : DRAG_GAIN_MOUSE,
     startX: e.offsetX,
@@ -423,6 +429,7 @@ async function renderPreview() {
     previewCanvas.width = out.width;
     previewCanvas.height = out.height;
     previewCanvas.getContext('2d').drawImage(out, 0, 0);
+    release(out);
   }
   previewWrap.classList.remove('is-loading');
 }
@@ -452,4 +459,12 @@ function drawSplitPreview(cv, page, quads, dir) {
     pctx.drawImage(a, Math.round((previewCanvas.width - a.width) / 2), 0);
     pctx.drawImage(b, Math.round((previewCanvas.width - b.width) / 2), a.height + gap);
   }
+  release(a);
+  release(b);
+}
+
+// The preview is redrawn every 100ms while a corner is dragged; let go of the
+// intermediate canvases right away instead of waiting for the GC.
+function release(canvas) {
+  canvas.width = canvas.height = 0;
 }

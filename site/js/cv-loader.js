@@ -1,6 +1,7 @@
 // Lazy loader for the vendored OpenCV.js build. The script is ~10MB, so it is
 // injected after first paint; uploads queue on cvReady() until the WASM
-// runtime is initialized.
+// runtime is initialized. A failed download is not remembered: the next call
+// (another photo, "detect again", an export) tries again.
 //
 // CAUTION: Emscripten-era builds (like the 4.9 docs build) expose a fake
 // `then` on the Module object; `await`-ing it re-resolves forever and locks
@@ -17,7 +18,12 @@ export function cvReady() {
     // or two directories below the site root.
     s.src = new URL('../vendor/opencv.js', import.meta.url).href;
     s.async = true;
-    s.onerror = () => reject(new Error('Failed to load vendor/opencv.js'));
+    const fail = (err) => {
+      s.remove();
+      promise = null;
+      reject(err);
+    };
+    s.onerror = () => fail(new Error('Failed to load vendor/opencv.js'));
     // Promise resolution adopts thenables, so resolving with the module
     // would also loop on the fake `then` — strip it first.
     const finish = (m) => {
@@ -33,7 +39,7 @@ export function cvReady() {
     s.onload = () => {
       const cv = window.cv;
       if (!cv) {
-        reject(new Error('OpenCV.js loaded but `cv` global is missing'));
+        fail(new Error('OpenCV.js loaded but `cv` global is missing'));
         return;
       }
       if (cv instanceof Promise) {

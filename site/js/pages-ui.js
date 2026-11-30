@@ -148,6 +148,8 @@ function buildItem(page, i) {
 // On a focused thumbnail: arrows walk the pages, Alt+arrows move the page,
 // Delete removes it. Both arrow axes work, whichever way the list is laid out.
 function onKeyDown(e) {
+  // The drop of a drag in progress is committed by index.
+  if (isReordering()) return;
   const item = e.target.closest('.page-select') && e.target.closest('.page-item');
   if (!item) return;
   const i = indexOfPage(item.dataset.id);
