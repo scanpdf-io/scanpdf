@@ -1,6 +1,6 @@
 # Stage 1: fetch pinned third-party libraries (the only step that needs
 # network access; the running container is fully offline).
-FROM alpine:3.24 AS vendor
+FROM alpine:3.25 AS vendor
 RUN apk add --no-cache curl
 WORKDIR /vendor
 COPY vendor-checksums.txt .
